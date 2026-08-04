@@ -28,6 +28,7 @@ struct AIPane: View {
         .sheet(item: $pendingDropTask) { task in
             PromptSheet(taskTitle: task.displayTitle, prompt: $promptText) { prompt, taskType, repoPath in
                 store.delegate(task, prompt: prompt, taskType: taskType, repoPath: repoPath)
+                Task { await store.runAI(task) }
                 pendingDropTask = nil
                 promptText = ""
             } onCancel: {
