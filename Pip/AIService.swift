@@ -86,8 +86,11 @@ struct AIService {
                 if proc.terminationStatus == 0 {
                     continuation.resume(returning: output.trimmingCharacters(in: .whitespacesAndNewlines))
                 } else {
-                    let errMsg = String(data: errData, encoding: .utf8) ?? "unknown error"
-                    continuation.resume(throwing: AIError.failed(errMsg))
+                    let stdoutMsg = output.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let stderrMsg = (String(data: errData, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let parts = [stdoutMsg, stderrMsg].filter { !$0.isEmpty }
+                    let combined = parts.isEmpty ? "unknown error" : parts.joined(separator: "\n\nSTDERR:\n")
+                    continuation.resume(throwing: AIError.failed(combined))
                 }
             }
 

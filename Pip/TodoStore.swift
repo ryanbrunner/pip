@@ -123,11 +123,12 @@ class TodoStore {
         let repoPath = tasks[index].aiRepo
         aiStatuses[task.id] = .running
 
-        let result = await Task.detached(priority: .userInitiated) {
-            try? await AIService.run(taskTitle: taskTitle, prompt: prompt, taskType: taskType, repoPath: repoPath)
+        let runResult = await Task.detached(priority: .userInitiated) {
+            await Result { try await AIService.run(taskTitle: taskTitle, prompt: prompt, taskType: taskType, repoPath: repoPath) }
         }.value
 
-        if let result {
+        switch runResult {
+        case .success(let result):
             var finalResult = result
 
             if taskType == .doc {
@@ -142,21 +143,39 @@ class TodoStore {
             let updatedNote = content.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\nRESULT\n\(finalResult)"
             try? updatedNote.write(to: noteURL, atomically: true, encoding: .utf8)
             aiStatuses[task.id] = .done
-        } else {
+
+        case .failure(let error):
+            let errorMsg: String
+            if case AIError.failed(let msg) = error {
+                errorMsg = msg
+            } else {
+                errorMsg = error.localizedDescription
+            }
+            let updatedNote = content.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\nFAILURE\n\(errorMsg)"
+            try? updatedNote.write(to: noteURL, atomically: true, encoding: .utf8)
             aiStatuses[task.id] = .failed
         }
     }
 
     // MARK: - Note content
 
-    func noteContent(for task: TaskItem) -> (prompt: String, result: String?)? {
+    func noteContent(for task: TaskItem) -> (prompt: String, result: String?, failure: String?)? {
         guard let noteID = task.noteID else { return nil }
         let noteURL = notesDir.appendingPathComponent("\(noteID).txt")
         guard let content = try? String(contentsOf: noteURL, encoding: .utf8) else { return nil }
+
+        if let failureRange = content.range(of: "\n\nFAILURE\n") {
+            let prompt = String(content[..<failureRange.lowerBound])
+                .replacingOccurrences(of: "PROMPT\n", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let failure = String(content[failureRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return (prompt: prompt, result: nil, failure: failure)
+        }
+
         let parts = content.components(separatedBy: "\n\nRESULT\n")
         let prompt = parts[0].replacingOccurrences(of: "PROMPT\n", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         let result = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : nil
-        return (prompt: prompt, result: result)
+        return (prompt: prompt, result: result, failure: nil)
     }
 
     // MARK: - Persistence
@@ -176,7 +195,13 @@ class TodoStore {
     private func loadAIStatuses() {
         for task in tasks where task.aiDelegated {
             if let note = noteContent(for: task) {
-                aiStatuses[task.id] = note.result != nil ? .done : .pending
+                if note.failure != nil {
+                    aiStatuses[task.id] = .failed
+                } else if note.result != nil {
+                    aiStatuses[task.id] = .done
+                } else {
+                    aiStatuses[task.id] = .pending
+                }
             } else {
                 aiStatuses[task.id] = .pending
             }
