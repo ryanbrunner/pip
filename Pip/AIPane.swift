@@ -163,8 +163,10 @@ private struct AITaskRow: View {
                     } else if let result = noteData?.result, !result.isEmpty {
                         Button(action: { resultExpanded.toggle() }) {
                             Image(systemName: resultExpanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 10))
+                                .font(.system(size: 13))
                                 .foregroundStyle(Color.pipMuted)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -179,8 +181,10 @@ private struct AITaskRow: View {
                 if status == .failed, let failure = noteData?.failure, !failure.isEmpty {
                     Button(action: { resultExpanded.toggle() }) {
                         Image(systemName: resultExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 10))
+                            .font(.system(size: 13))
                             .foregroundStyle(Color.pipRed)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
