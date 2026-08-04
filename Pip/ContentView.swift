@@ -212,7 +212,7 @@ private struct TaskRowView: View {
             }
 
             if isEditing {
-                TextField("new task", text: $editText)
+                TextField("new task", text: $editText, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(Color.pipText)
@@ -227,6 +227,7 @@ private struct TaskRowView: View {
                     .foregroundStyle(task.isCompleted ? Color.pipMuted : Color.pipText)
                     .strikethrough(task.isCompleted, color: Color.pipMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onBeginEdit)
             }
