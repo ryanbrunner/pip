@@ -6,7 +6,13 @@ enum AIError: Error {
 }
 
 struct AIService {
-    static func run(taskTitle: String, prompt: String, taskType: AITaskType, repoPath: String?) async throws -> String {
+    static func run(
+        taskTitle: String,
+        prompt: String,
+        taskType: AITaskType,
+        repoPath: String?,
+        onOutput: ((String) -> Void)? = nil
+    ) async throws -> String {
         let instructionsPart = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? ""
             : "\nInstructions: \(prompt)"
@@ -24,7 +30,7 @@ struct AIService {
 
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
 
-            var args = ["claude", "-p", fullPrompt]
+            var args = ["claude", "-p", fullPrompt, "--output-format", "stream-json", "--verbose"]
 
             switch taskType {
             case .code:
@@ -64,33 +70,94 @@ struct AIService {
             process.standardOutput = outPipe
             process.standardError = errPipe
 
-            let group = DispatchGroup()
-            var outData = Data()
-            var errData = Data()
+            let queue = DispatchQueue(label: "com.pip.aistream")
+            var lineBuffer = ""
+            var finalResult: String? = nil
+            var accumulatedOutput = ""
 
-            group.enter()
-            DispatchQueue.global().async {
-                outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                group.leave()
+            func processLine(_ line: String) {
+                guard !line.isEmpty,
+                      let data = line.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let type = json["type"] as? String else { return }
+
+                switch type {
+                case "assistant":
+                    guard let message = json["message"] as? [String: Any],
+                          let content = message["content"] as? [[String: Any]] else { return }
+                    var texts: [String] = []
+                    for item in content {
+                        guard let itemType = item["type"] as? String else { continue }
+                        if itemType == "text", let text = item["text"] as? String {
+                            texts.append(text)
+                        } else if itemType == "tool_use", let name = item["name"] as? String {
+                            if let input = item["input"] as? [String: Any],
+                               let command = input["command"] as? String {
+                                texts.append("[\(name): \(command.prefix(120))]")
+                            } else {
+                                texts.append("[\(name)]")
+                            }
+                        }
+                    }
+                    if !texts.isEmpty {
+                        let chunk = texts.joined(separator: "\n")
+                        accumulatedOutput += chunk + "\n"
+                        onOutput?(chunk)
+                    }
+                case "result":
+                    if let result = json["result"] as? String {
+                        finalResult = result
+                    }
+                default:
+                    break
+                }
             }
 
-            group.enter()
-            DispatchQueue.global().async {
-                errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                group.leave()
+            outPipe.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
+                queue.async {
+                    lineBuffer += chunk
+                    while let nlRange = lineBuffer.range(of: "\n") {
+                        let line = String(lineBuffer[..<nlRange.lowerBound])
+                        lineBuffer = String(lineBuffer[nlRange.upperBound...])
+                        processLine(line)
+                    }
+                }
             }
 
             process.terminationHandler = { proc in
-                group.wait()
-                let output = String(data: outData, encoding: .utf8) ?? ""
-                if proc.terminationStatus == 0 {
-                    continuation.resume(returning: output.trimmingCharacters(in: .whitespacesAndNewlines))
+                outPipe.fileHandleForReading.readabilityHandler = nil
+
+                queue.sync {
+                    // Drain any data that arrived after the last readabilityHandler call
+                    let remaining = outPipe.fileHandleForReading.readDataToEndOfFile()
+                    if !remaining.isEmpty, let str = String(data: remaining, encoding: .utf8) {
+                        lineBuffer += str
+                    }
+                    // Process all remaining lines
+                    while let nlRange = lineBuffer.range(of: "\n") {
+                        let line = String(lineBuffer[..<nlRange.lowerBound])
+                        lineBuffer = String(lineBuffer[nlRange.upperBound...])
+                        processLine(line)
+                    }
+                    if !lineBuffer.isEmpty {
+                        processLine(lineBuffer)
+                        lineBuffer = ""
+                    }
+                }
+
+                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                let stderrMsg = (String(data: errData, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+                if proc.terminationStatus == 0, let result = finalResult {
+                    continuation.resume(returning: result.trimmingCharacters(in: .whitespacesAndNewlines))
                 } else {
-                    let stdoutMsg = output.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let stderrMsg = (String(data: errData, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                    let parts = [stdoutMsg, stderrMsg].filter { !$0.isEmpty }
-                    let combined = parts.isEmpty ? "unknown error" : parts.joined(separator: "\n\nSTDERR:\n")
-                    continuation.resume(throwing: AIError.failed(combined))
+                    let parts = [accumulatedOutput.trimmingCharacters(in: .whitespacesAndNewlines), stderrMsg]
+                        .filter { !$0.isEmpty }
+                    continuation.resume(throwing: AIError.failed(
+                        parts.isEmpty ? "unknown error" : parts.joined(separator: "\n\nSTDERR:\n")
+                    ))
                 }
             }
 
