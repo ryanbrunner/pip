@@ -12,5 +12,14 @@ struct PipApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 600)
+
+        WindowGroup(id: "ai-output", for: UUID.self) { $taskID in
+            if let id = taskID {
+                AIOutputView(taskID: id)
+                    .environment(store)
+                    .preferredColorScheme(.dark)
+            }
+        }
+        .defaultSize(width: 640, height: 500)
     }
 }

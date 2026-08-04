@@ -95,6 +95,7 @@ struct AIPane: View {
 private struct AITaskRow: View {
     let task: TaskItem
     @Environment(TodoStore.self) private var store
+    @Environment(\.openWindow) private var openWindow
     @State private var hovered = false
     @State private var resultExpanded = false
 
@@ -132,6 +133,11 @@ private struct AITaskRow: View {
                 }
 
                 statusBadge
+                    .onTapGesture(count: 2) {
+                        if status == .running {
+                            openWindow(id: "ai-output", value: task.id)
+                        }
+                    }
 
                 if status == .pending {
                     Button(action: {
@@ -229,6 +235,80 @@ private struct AITaskRow: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .overlay(Rectangle().stroke(color.opacity(0.4), lineWidth: 1))
+    }
+}
+
+struct AIOutputView: View {
+    let taskID: UUID
+    @Environment(TodoStore.self) private var store
+
+    private var task: TaskItem? {
+        store.tasks.first { $0.id == taskID }
+    }
+
+    private var output: String {
+        store.aiLiveOutput[taskID] ?? ""
+    }
+
+    private var status: AIStatus {
+        store.aiStatuses[taskID] ?? .pending
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Rectangle().fill(Color.pipBorder).frame(height: 1)
+            outputArea
+        }
+        .background(Color.pipBg)
+        .frame(minWidth: 500, minHeight: 300)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Color.pipOrange).frame(width: 4, height: 16)
+            Text(task?.displayTitle.uppercased() ?? "AI OUTPUT")
+                .font(.system(.caption, design: .monospaced, weight: .bold))
+                .foregroundStyle(Color.pipText)
+                .lineLimit(1)
+            Spacer()
+            statusLabel
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.pipSurface)
+    }
+
+    private var statusLabel: some View {
+        let (label, color): (String, Color) = switch status {
+        case .pending: ("PENDING", Color.pipMuted)
+        case .running: ("RUNNING", Color.pipOrange)
+        case .done:    ("DONE", Color.pipLime)
+        case .failed:  ("FAILED", Color(red: 0.8, green: 0.2, blue: 0.2))
+        }
+        return Text(label)
+            .font(.system(.caption2, design: .monospaced, weight: .bold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .overlay(Rectangle().stroke(color.opacity(0.4), lineWidth: 1))
+    }
+
+    private var outputArea: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                Text(output.isEmpty ? (status == .running ? "Waiting for output..." : "No output captured") : output)
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(output.isEmpty ? Color.pipMuted : Color.pipText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                Color.clear.frame(height: 1).id("bottom")
+            }
+            .onChange(of: output) { _, _ in
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+        }
+        .background(Color.pipBg)
     }
 }
 
