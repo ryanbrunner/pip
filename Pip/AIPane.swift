@@ -182,7 +182,7 @@ private struct AITaskRow: View {
                     Button(action: { resultExpanded.toggle() }) {
                         Image(systemName: resultExpanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 13))
-                            .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
+                            .foregroundStyle(Color.pipRed)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
@@ -218,7 +218,7 @@ private struct AITaskRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("FAILURE OUTPUT")
                         .font(.system(.caption2, design: .monospaced, weight: .bold))
-                        .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
+                        .foregroundStyle(Color.pipRed)
                         .padding(.horizontal, 12)
                         .padding(.top, 8)
 
@@ -232,7 +232,7 @@ private struct AITaskRow: View {
                     .frame(maxHeight: 200)
                 }
                 .background(Color.pipSurface)
-                .overlay(Rectangle().stroke(Color(red: 0.8, green: 0.2, blue: 0.2).opacity(0.4), lineWidth: 1))
+                .overlay(Rectangle().stroke(Color.pipRed.opacity(0.4), lineWidth: 1))
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             }
@@ -268,7 +268,7 @@ private struct AITaskRow: View {
             let (label, color): (String, Color) = switch status {
             case .pending: ("PENDING", Color.pipMuted)
             case .done:    ("DONE", Color.pipLime)
-            case .failed:  ("FAILED", Color(red: 0.8, green: 0.2, blue: 0.2))
+            case .failed:  ("FAILED", Color.pipRed)
             default: ("", .clear)
             }
             Text(label)

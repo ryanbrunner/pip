@@ -3,11 +3,12 @@ import SwiftUI
 extension Color {
     static let pipBg      = Color(red: 0.10, green: 0.12, blue: 0.17)
     static let pipSurface = Color(red: 0.13, green: 0.16, blue: 0.22)
-    static let pipBorder  = Color(red: 0.22, green: 0.26, blue: 0.35)
+    static let pipBorder  = Color(red: 0.30, green: 0.35, blue: 0.46)
     static let pipText    = Color(red: 0.92, green: 0.92, blue: 0.90)
-    static let pipMuted   = Color(red: 0.42, green: 0.47, blue: 0.56)
+    static let pipMuted   = Color(red: 0.62, green: 0.67, blue: 0.75)
     static let pipOrange  = Color(red: 0.91, green: 0.33, blue: 0.16)
     static let pipLime    = Color(red: 0.82, green: 0.95, blue: 0.10)
+    static let pipRed     = Color(red: 0.92, green: 0.32, blue: 0.32)
 }
 
 struct RootView: View {
@@ -69,7 +70,7 @@ struct InboxView: View {
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(Color.pipMuted)
             Spacer()
-            if !done.isEmpty {
+            if store.tasks.contains(where: { $0.isCompleted }) {
                 Button(action: { store.archive() }) {
                     Text("ARCHIVE")
                         .font(.system(.caption, design: .monospaced, weight: .bold))
@@ -212,7 +213,7 @@ private struct TaskRowView: View {
             }
 
             if isEditing {
-                TextField("new task", text: $editText)
+                TextField("new task", text: $editText, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(Color.pipText)
@@ -227,6 +228,7 @@ private struct TaskRowView: View {
                     .foregroundStyle(task.isCompleted ? Color.pipMuted : Color.pipText)
                     .strikethrough(task.isCompleted, color: Color.pipMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onBeginEdit)
             }
