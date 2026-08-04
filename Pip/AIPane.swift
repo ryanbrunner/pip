@@ -243,8 +243,7 @@ private struct PromptSheet: View {
     @FocusState private var promptFocused: Bool
 
     private var canDelegate: Bool {
-        !prompt.trimmingCharacters(in: .whitespaces).isEmpty &&
-        (selectedType != .code || !repoPath.trimmingCharacters(in: .whitespaces).isEmpty)
+        selectedType != .code || !repoPath.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     var body: some View {

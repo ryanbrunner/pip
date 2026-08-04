@@ -7,11 +7,13 @@ enum AIError: Error {
 
 struct AIService {
     static func run(taskTitle: String, prompt: String, taskType: AITaskType, repoPath: String?) async throws -> String {
+        let instructionsPart = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? ""
+            : "\nInstructions: \(prompt)"
         let fullPrompt = """
         You are completing a task from the user's task manager.
 
-        Task: \(taskTitle)
-        Instructions: \(prompt)
+        Task: \(taskTitle)\(instructionsPart)
 
         Please complete this task and provide a thorough response.
         """
