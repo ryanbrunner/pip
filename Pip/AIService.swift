@@ -7,11 +7,13 @@ enum AIError: Error {
 
 struct AIService {
     static func run(taskTitle: String, prompt: String, taskType: AITaskType, repoPath: String?) async throws -> String {
+        let instructionsPart = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? ""
+            : "\nInstructions: \(prompt)"
         let fullPrompt = """
         You are completing a task from the user's task manager.
 
-        Task: \(taskTitle)
-        Instructions: \(prompt)
+        Task: \(taskTitle)\(instructionsPart)
 
         Please complete this task and provide a thorough response.
         """
@@ -40,7 +42,7 @@ struct AIService {
             case .doc:
                 args += [
                     "--append-system-prompt",
-                    "Your response must be a complete, well-formatted Markdown document. Begin directly with the document content — no conversational preamble or closing remarks.",
+                    "Your response must be a complete, well-formatted document. Unless a format is suppled, use Markdown. Begin directly with the document content — no conversational preamble or closing remarks.",
                 ]
             }
 
@@ -84,8 +86,11 @@ struct AIService {
                 if proc.terminationStatus == 0 {
                     continuation.resume(returning: output.trimmingCharacters(in: .whitespacesAndNewlines))
                 } else {
-                    let errMsg = String(data: errData, encoding: .utf8) ?? "unknown error"
-                    continuation.resume(throwing: AIError.failed(errMsg))
+                    let stdoutMsg = output.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let stderrMsg = (String(data: errData, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let parts = [stdoutMsg, stderrMsg].filter { !$0.isEmpty }
+                    let combined = parts.isEmpty ? "unknown error" : parts.joined(separator: "\n\nSTDERR:\n")
+                    continuation.resume(throwing: AIError.failed(combined))
                 }
             }
 

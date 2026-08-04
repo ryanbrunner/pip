@@ -28,6 +28,7 @@ struct AIPane: View {
         .sheet(item: $pendingDropTask) { task in
             PromptSheet(taskTitle: task.displayTitle, prompt: $promptText) { prompt, taskType, repoPath in
                 store.delegate(task, prompt: prompt, taskType: taskType, repoPath: repoPath)
+                Task { await store.runAI(task) }
                 pendingDropTask = nil
                 promptText = ""
             } onCancel: {
@@ -102,7 +103,7 @@ private struct AITaskRow: View {
         store.aiStatuses[task.id] ?? .pending
     }
 
-    private var noteData: (prompt: String, result: String?)? {
+    private var noteData: (prompt: String, result: String?, failure: String?)? {
         store.noteContent(for: task)
     }
 
@@ -175,6 +176,14 @@ private struct AITaskRow: View {
                         .font(.system(size: 13))
                 }
                 .buttonStyle(.plain)
+                if status == .failed, let failure = noteData?.failure, !failure.isEmpty {
+                    Button(action: { resultExpanded.toggle() }) {
+                        Image(systemName: resultExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 Button(action: { store.moveToInbox(task) }) {
                     Image(systemName: "xmark")
@@ -197,6 +206,29 @@ private struct AITaskRow: View {
                 .frame(maxHeight: 200)
                 .background(Color.pipSurface)
                 .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+
+            if resultExpanded, let failure = noteData?.failure, !failure.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("FAILURE OUTPUT")
+                        .font(.system(.caption2, design: .monospaced, weight: .bold))
+                        .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+
+                    ScrollView {
+                        Text(failure)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(Color.pipText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                    }
+                    .frame(maxHeight: 200)
+                }
+                .background(Color.pipSurface)
+                .overlay(Rectangle().stroke(Color(red: 0.8, green: 0.2, blue: 0.2).opacity(0.4), lineWidth: 1))
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             }
@@ -223,20 +255,44 @@ private struct AITaskRow: View {
             .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
     }
 
+    @ViewBuilder
     private var statusBadge: some View {
-        let (label, color): (String, Color) = switch status {
-        case .pending: ("PENDING", Color.pipMuted)
-        case .running: ("RUNNING", Color.pipOrange)
-        case .done:    ("DONE", Color.pipLime)
-        case .failed:  ("FAILED", Color(red: 0.8, green: 0.2, blue: 0.2))
+        switch status {
+        case .running:
+            RunningBadge()
+        default:
+            let (label, color): (String, Color) = switch status {
+            case .pending: ("PENDING", Color.pipMuted)
+            case .done:    ("DONE", Color.pipLime)
+            case .failed:  ("FAILED", Color(red: 0.8, green: 0.2, blue: 0.2))
+            default: ("", .clear)
+            }
+            Text(label)
+                .font(.system(.caption2, design: .monospaced, weight: .bold))
+                .foregroundStyle(color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .overlay(Rectangle().stroke(color.opacity(0.4), lineWidth: 1))
         }
+    }
+}
 
-        return Text(label)
+private struct RunningBadge: View {
+    @State private var pulsing = false
+
+    var body: some View {
+        Text("RUNNING")
             .font(.system(.caption2, design: .monospaced, weight: .bold))
-            .foregroundStyle(color)
+            .foregroundStyle(Color.pipOrange)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .overlay(Rectangle().stroke(color.opacity(0.4), lineWidth: 1))
+            .background(Color.pipOrange.opacity(pulsing ? 0.18 : 0.0))
+            .overlay(Rectangle().stroke(Color.pipOrange.opacity(pulsing ? 1.0 : 0.25), lineWidth: 1))
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+                    pulsing = true
+                }
+            }
     }
 }
 
@@ -251,8 +307,7 @@ private struct PromptSheet: View {
     @FocusState private var promptFocused: Bool
 
     private var canDelegate: Bool {
-        !prompt.trimmingCharacters(in: .whitespaces).isEmpty &&
-        (selectedType != .code || !repoPath.trimmingCharacters(in: .whitespaces).isEmpty)
+        selectedType != .code || !repoPath.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     var body: some View {
