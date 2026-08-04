@@ -1,0 +1,368 @@
+import SwiftUI
+import AppKit
+
+struct AIPane: View {
+    @Environment(TodoStore.self) private var store
+    @State private var pendingDropTask: TaskItem? = nil
+    @State private var promptText: String = ""
+    @State private var isPaneTargeted = false
+
+    private var aiTasks: [TaskItem] {
+        store.tasks.filter { $0.aiDelegated }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            paneHeader
+            Rectangle().fill(Color.pipBorder).frame(height: 1)
+            taskList
+            Rectangle().fill(Color.pipBorder).frame(height: 1)
+            paneFooter
+        }
+        .background(isPaneTargeted ? Color.pipSurface.opacity(0.5) : Color.pipBg)
+        .dropDestination(for: TaskItem.self) { items, _ in
+            guard let task = items.first, !task.aiDelegated else { return false }
+            pendingDropTask = task
+            return true
+        } isTargeted: { isPaneTargeted = $0 }
+        .sheet(item: $pendingDropTask) { task in
+            PromptSheet(taskTitle: task.displayTitle, prompt: $promptText) { prompt, taskType, repoPath in
+                store.delegate(task, prompt: prompt, taskType: taskType, repoPath: repoPath)
+                pendingDropTask = nil
+                promptText = ""
+            } onCancel: {
+                pendingDropTask = nil
+                promptText = ""
+            }
+        }
+    }
+
+    private var paneHeader: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Color.pipOrange).frame(width: 4, height: 16)
+            Text("DELEGATE TO AI")
+                .font(.system(.caption, design: .monospaced, weight: .bold))
+                .foregroundStyle(Color.pipOrange)
+            Spacer()
+            Text("\(aiTasks.count) tasks")
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(Color.pipMuted)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.pipSurface)
+    }
+
+    private var taskList: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if aiTasks.isEmpty {
+                    VStack(spacing: 8) {
+                        Text("DROP TASKS HERE")
+                            .font(.system(.caption, design: .monospaced, weight: .bold))
+                            .foregroundStyle(Color.pipMuted.opacity(0.5))
+                        Text("Claude will complete them for you")
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(Color.pipMuted.opacity(0.4))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
+                } else {
+                    ForEach(aiTasks) { task in
+                        AITaskRow(task: task)
+                        Rectangle().fill(Color.pipBorder.opacity(0.4)).frame(height: 1)
+                            .padding(.leading, 16)
+                    }
+                }
+            }
+        }
+        .background(Color.pipBg)
+    }
+
+    private var paneFooter: some View {
+        HStack {
+            Text("DRAG TASKS TO DELEGATE")
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(Color.pipMuted)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.pipSurface)
+    }
+}
+
+private struct AITaskRow: View {
+    let task: TaskItem
+    @Environment(TodoStore.self) private var store
+    @State private var hovered = false
+    @State private var resultExpanded = false
+
+    private var status: AIStatus {
+        store.aiStatuses[task.id] ?? .pending
+    }
+
+    private var noteData: (prompt: String, result: String?)? {
+        store.noteContent(for: task)
+    }
+
+    private var taskType: AITaskType {
+        task.aiTaskType ?? .question
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(task.displayTitle.isEmpty ? "task" : task.displayTitle)
+                            .font(.system(.body, design: .monospaced))
+                            .foregroundStyle(Color.pipText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        typeBadge
+                    }
+
+                    if let prompt = noteData?.prompt {
+                        Text(prompt)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(Color.pipMuted)
+                            .lineLimit(1)
+                    }
+                }
+
+                statusBadge
+
+                if status == .pending {
+                    Button(action: {
+                        Task { await store.runAI(task) }
+                    }) {
+                        Text("RUN")
+                            .font(.system(.caption2, design: .monospaced, weight: .bold))
+                            .foregroundStyle(Color.pipBg)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.pipOrange)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if status == .done {
+                    if taskType == .doc, let docPath = noteData?.result, !docPath.isEmpty {
+                        Button(action: { NSWorkspace.shared.open(URL(fileURLWithPath: docPath)) }) {
+                            Text("OPEN")
+                                .font(.system(.caption2, design: .monospaced, weight: .bold))
+                                .foregroundStyle(Color.pipLime)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .overlay(Rectangle().stroke(Color.pipLime.opacity(0.5), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    } else if let result = noteData?.result, !result.isEmpty {
+                        Button(action: { resultExpanded.toggle() }) {
+                            Image(systemName: resultExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Color.pipMuted)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Button(action: { store.moveToInbox(task) }) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.pipMuted)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+
+            if resultExpanded, let result = noteData?.result, !result.isEmpty {
+                ScrollView {
+                    Text(result)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(Color.pipText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                }
+                .frame(maxHeight: 200)
+                .background(Color.pipSurface)
+                .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+        }
+        .background(hovered ? Color.pipSurface : Color.clear)
+        .onHover { hovered = $0 }
+        .draggable(task) {
+            Text(task.displayTitle.isEmpty ? "task" : task.displayTitle)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(Color.pipText)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.pipSurface)
+                .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
+        }
+    }
+
+    private var typeBadge: some View {
+        Text(taskType.rawValue.uppercased())
+            .font(.system(.caption2, design: .monospaced, weight: .bold))
+            .foregroundStyle(Color.pipMuted)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
+    }
+
+    private var statusBadge: some View {
+        let (label, color): (String, Color) = switch status {
+        case .pending: ("PENDING", Color.pipMuted)
+        case .running: ("RUNNING", Color.pipOrange)
+        case .done:    ("DONE", Color.pipLime)
+        case .failed:  ("FAILED", Color(red: 0.8, green: 0.2, blue: 0.2))
+        }
+
+        return Text(label)
+            .font(.system(.caption2, design: .monospaced, weight: .bold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .overlay(Rectangle().stroke(color.opacity(0.4), lineWidth: 1))
+    }
+}
+
+private struct PromptSheet: View {
+    let taskTitle: String
+    @Binding var prompt: String
+    let onConfirm: (String, AITaskType, String?) -> Void
+    let onCancel: () -> Void
+
+    @State private var selectedType: AITaskType = .question
+    @State private var repoPath: String = ""
+    @FocusState private var promptFocused: Bool
+
+    private var canDelegate: Bool {
+        !prompt.trimmingCharacters(in: .whitespaces).isEmpty &&
+        (selectedType != .code || !repoPath.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("DELEGATE TO AI")
+                .font(.system(.caption, design: .monospaced, weight: .bold))
+                .foregroundStyle(Color.pipOrange)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("TASK")
+                    .font(.system(.caption2, design: .monospaced, weight: .bold))
+                    .foregroundStyle(Color.pipMuted)
+                Text(taskTitle)
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(Color.pipText)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("TYPE")
+                    .font(.system(.caption2, design: .monospaced, weight: .bold))
+                    .foregroundStyle(Color.pipMuted)
+                HStack(spacing: 0) {
+                    ForEach(AITaskType.allCases, id: \.self) { type in
+                        Button(action: { selectedType = type }) {
+                            Text(type.displayName.uppercased())
+                                .font(.system(.caption2, design: .monospaced, weight: .bold))
+                                .foregroundStyle(selectedType == type ? Color.pipBg : Color.pipMuted)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(selectedType == type ? Color.pipOrange : Color.clear)
+                        }
+                        .buttonStyle(.plain)
+                        if type != AITaskType.allCases.last {
+                            Rectangle().fill(Color.pipBorder).frame(width: 1)
+                        }
+                    }
+                }
+                .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
+            }
+
+            if selectedType == .code {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("REPOSITORY")
+                        .font(.system(.caption2, design: .monospaced, weight: .bold))
+                        .foregroundStyle(Color.pipMuted)
+                    HStack(spacing: 8) {
+                        TextField("/path/to/repo", text: $repoPath)
+                            .textFieldStyle(.plain)
+                            .font(.system(.body, design: .monospaced))
+                            .foregroundStyle(Color.pipText)
+                            .padding(6)
+                            .background(Color.pipBg)
+                            .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
+
+                        Button(action: browseForRepo) {
+                            Text("BROWSE")
+                                .font(.system(.caption2, design: .monospaced, weight: .bold))
+                                .foregroundStyle(Color.pipMuted)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("INSTRUCTIONS FOR CLAUDE")
+                    .font(.system(.caption2, design: .monospaced, weight: .bold))
+                    .foregroundStyle(Color.pipMuted)
+                TextEditor(text: $prompt)
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(Color.pipText)
+                    .scrollContentBackground(.hidden)
+                    .background(Color.pipBg)
+                    .frame(height: 100)
+                    .focused($promptFocused)
+                    .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel", action: onCancel)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Color.pipMuted)
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 12)
+
+                Button(action: {
+                    let repo = selectedType == .code ? repoPath.trimmingCharacters(in: .whitespaces) : nil
+                    onConfirm(prompt, selectedType, repo?.isEmpty == true ? nil : repo)
+                }) {
+                    Text("DELEGATE")
+                        .font(.system(.caption, design: .monospaced, weight: .bold))
+                        .foregroundStyle(Color.pipBg)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(canDelegate ? Color.pipOrange : Color.pipMuted)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canDelegate)
+            }
+        }
+        .padding(24)
+        .background(Color.pipSurface)
+        .frame(width: 440)
+        .onAppear { promptFocused = true }
+    }
+
+    private func browseForRepo() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Select Repository"
+        if panel.runModal() == .OK, let url = panel.url {
+            repoPath = url.path
+        }
+    }
+}
