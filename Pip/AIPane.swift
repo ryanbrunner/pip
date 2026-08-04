@@ -102,7 +102,7 @@ private struct AITaskRow: View {
         store.aiStatuses[task.id] ?? .pending
     }
 
-    private var noteData: (prompt: String, result: String?)? {
+    private var noteData: (prompt: String, result: String?, failure: String?)? {
         store.noteContent(for: task)
     }
 
@@ -168,6 +168,15 @@ private struct AITaskRow: View {
                     }
                 }
 
+                if status == .failed, let failure = noteData?.failure, !failure.isEmpty {
+                    Button(action: { resultExpanded.toggle() }) {
+                        Image(systemName: resultExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Button(action: { store.moveToInbox(task) }) {
                     Image(systemName: "xmark")
                         .font(.system(size: 10))
@@ -189,6 +198,29 @@ private struct AITaskRow: View {
                 .frame(maxHeight: 200)
                 .background(Color.pipSurface)
                 .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+
+            if resultExpanded, let failure = noteData?.failure, !failure.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("FAILURE OUTPUT")
+                        .font(.system(.caption2, design: .monospaced, weight: .bold))
+                        .foregroundStyle(Color(red: 0.8, green: 0.2, blue: 0.2))
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+
+                    ScrollView {
+                        Text(failure)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(Color.pipText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                    }
+                    .frame(maxHeight: 200)
+                }
+                .background(Color.pipSurface)
+                .overlay(Rectangle().stroke(Color(red: 0.8, green: 0.2, blue: 0.2).opacity(0.4), lineWidth: 1))
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             }
