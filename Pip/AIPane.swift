@@ -215,20 +215,44 @@ private struct AITaskRow: View {
             .overlay(Rectangle().stroke(Color.pipBorder, lineWidth: 1))
     }
 
+    @ViewBuilder
     private var statusBadge: some View {
-        let (label, color): (String, Color) = switch status {
-        case .pending: ("PENDING", Color.pipMuted)
-        case .running: ("RUNNING", Color.pipOrange)
-        case .done:    ("DONE", Color.pipLime)
-        case .failed:  ("FAILED", Color(red: 0.8, green: 0.2, blue: 0.2))
+        switch status {
+        case .running:
+            RunningBadge()
+        default:
+            let (label, color): (String, Color) = switch status {
+            case .pending: ("PENDING", Color.pipMuted)
+            case .done:    ("DONE", Color.pipLime)
+            case .failed:  ("FAILED", Color(red: 0.8, green: 0.2, blue: 0.2))
+            default: ("", .clear)
+            }
+            Text(label)
+                .font(.system(.caption2, design: .monospaced, weight: .bold))
+                .foregroundStyle(color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .overlay(Rectangle().stroke(color.opacity(0.4), lineWidth: 1))
         }
+    }
+}
 
-        return Text(label)
+private struct RunningBadge: View {
+    @State private var pulsing = false
+
+    var body: some View {
+        Text("RUNNING")
             .font(.system(.caption2, design: .monospaced, weight: .bold))
-            .foregroundStyle(color)
+            .foregroundStyle(Color.pipOrange)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .overlay(Rectangle().stroke(color.opacity(0.4), lineWidth: 1))
+            .background(Color.pipOrange.opacity(pulsing ? 0.18 : 0.0))
+            .overlay(Rectangle().stroke(Color.pipOrange.opacity(pulsing ? 1.0 : 0.25), lineWidth: 1))
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+                    pulsing = true
+                }
+            }
     }
 }
 
