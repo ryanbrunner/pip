@@ -42,7 +42,7 @@ struct AIService {
             case .doc:
                 args += [
                     "--append-system-prompt",
-                    "Your response must be a complete, well-formatted Markdown document. Begin directly with the document content — no conversational preamble or closing remarks.",
+                    "Your response must be a complete, well-formatted document. Unless a format is suppled, use Markdown. Begin directly with the document content — no conversational preamble or closing remarks.",
                 ]
             }
 
