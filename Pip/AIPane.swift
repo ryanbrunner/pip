@@ -96,6 +96,7 @@ struct AIPane: View {
 private struct AITaskRow: View {
     let task: TaskItem
     @Environment(TodoStore.self) private var store
+    @Environment(\.openWindow) private var openWindow
     @State private var hovered = false
     @State private var resultExpanded = false
 
@@ -264,6 +265,10 @@ private struct AITaskRow: View {
         switch status {
         case .running:
             RunningBadge()
+                .onTapGesture(count: 2) {
+                    openWindow(id: "ai-output", value: task.id)
+                }
+                .help("Double-click to view live output")
         default:
             let (label, color): (String, Color) = switch status {
             case .pending: ("PENDING", Color.pipMuted)

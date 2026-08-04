@@ -9,6 +9,7 @@ enum AIStatus {
 class TodoStore {
     var tasks: [TaskItem] = []
     var aiStatuses: [UUID: AIStatus] = [:]
+    var aiLiveOutput: [UUID: String] = [:]
 
     private let fileURL: URL = FileManager.default
         .homeDirectoryForCurrentUser
@@ -122,9 +123,24 @@ class TodoStore {
         let taskType = tasks[index].aiTaskType ?? .question
         let repoPath = tasks[index].aiRepo
         aiStatuses[task.id] = .running
+        aiLiveOutput[task.id] = ""
 
+        let taskID = task.id
+        let store = self
         let runResult = await Task.detached(priority: .userInitiated) {
-            await Result { try await AIService.run(taskTitle: taskTitle, prompt: prompt, taskType: taskType, repoPath: repoPath) }
+            await Result {
+                try await AIService.run(
+                    taskTitle: taskTitle,
+                    prompt: prompt,
+                    taskType: taskType,
+                    repoPath: repoPath,
+                    onOutput: { chunk in
+                        DispatchQueue.main.async {
+                            store.aiLiveOutput[taskID, default: ""] += chunk
+                        }
+                    }
+                )
+            }
         }.value
 
         switch runResult {

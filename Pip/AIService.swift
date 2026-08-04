@@ -5,8 +5,20 @@ enum AIError: Error {
     case notFound
 }
 
+private final class StreamState {
+    var buffer = ""
+    var finalResult: String? = nil
+    var errorMessage: String? = nil
+}
+
 struct AIService {
-    static func run(taskTitle: String, prompt: String, taskType: AITaskType, repoPath: String?) async throws -> String {
+    static func run(
+        taskTitle: String,
+        prompt: String,
+        taskType: AITaskType,
+        repoPath: String?,
+        onOutput: ((String) -> Void)? = nil
+    ) async throws -> String {
         let instructionsPart = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? ""
             : "\nInstructions: \(prompt)"
@@ -24,7 +36,12 @@ struct AIService {
 
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
 
-            var args = ["claude", "-p", fullPrompt]
+            var args = [
+                "claude", "-p",
+                "--output-format", "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+            ]
 
             switch taskType {
             case .code:
@@ -46,6 +63,7 @@ struct AIService {
                 ]
             }
 
+            args.append(fullPrompt)
             process.arguments = args
 
             var env = ProcessInfo.processInfo.environment
@@ -64,33 +82,55 @@ struct AIService {
             process.standardOutput = outPipe
             process.standardError = errPipe
 
-            let group = DispatchGroup()
-            var outData = Data()
+            let state = StreamState()
+            let readGroup = DispatchGroup()
             var errData = Data()
 
-            group.enter()
-            DispatchQueue.global().async {
-                outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                group.leave()
+            // Stream stdout via readabilityHandler, parsing stream-json lines
+            readGroup.enter()
+            outPipe.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                    readGroup.leave()
+                    return
+                }
+                guard let chunk = String(data: data, encoding: .utf8) else { return }
+                state.buffer += chunk
+
+                while let newlineRange = state.buffer.range(of: "\n") {
+                    let line = String(state.buffer[..<newlineRange.lowerBound])
+                    state.buffer = String(state.buffer[newlineRange.upperBound...])
+                    parseStreamLine(line, state: state, onOutput: onOutput)
+                }
             }
 
-            group.enter()
+            // Collect stderr separately (no conflict with stdout readabilityHandler)
+            readGroup.enter()
             DispatchQueue.global().async {
                 errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                group.leave()
+                readGroup.leave()
             }
 
             process.terminationHandler = { proc in
-                group.wait()
-                let output = String(data: outData, encoding: .utf8) ?? ""
-                if proc.terminationStatus == 0 {
-                    continuation.resume(returning: output.trimmingCharacters(in: .whitespacesAndNewlines))
+                readGroup.wait()
+                // Flush any remaining buffered content
+                if !state.buffer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    parseStreamLine(state.buffer, state: state, onOutput: onOutput)
+                }
+
+                if let result = state.finalResult {
+                    continuation.resume(returning: result.trimmingCharacters(in: .whitespacesAndNewlines))
+                } else if let errMsg = state.errorMessage {
+                    continuation.resume(throwing: AIError.failed(errMsg))
+                } else if proc.terminationStatus != 0 {
+                    let errStr = String(data: errData, encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    continuation.resume(throwing: AIError.failed(
+                        errStr.isEmpty ? "Process exited with status \(proc.terminationStatus)" : errStr
+                    ))
                 } else {
-                    let stdoutMsg = output.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let stderrMsg = (String(data: errData, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                    let parts = [stdoutMsg, stderrMsg].filter { !$0.isEmpty }
-                    let combined = parts.isEmpty ? "unknown error" : parts.joined(separator: "\n\nSTDERR:\n")
-                    continuation.resume(throwing: AIError.failed(combined))
+                    continuation.resume(throwing: AIError.failed("No result received from claude"))
                 }
             }
 
@@ -100,5 +140,45 @@ struct AIService {
                 continuation.resume(throwing: error)
             }
         }
+    }
+}
+
+private func parseStreamLine(_ line: String, state: StreamState, onOutput: ((String) -> Void)?) {
+    guard !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          let data = line.data(using: .utf8),
+          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let type = json["type"] as? String else { return }
+
+    switch type {
+    case "stream_event":
+        guard let event = json["event"] as? [String: Any],
+              let eventType = event["type"] as? String else { return }
+
+        if eventType == "content_block_delta",
+           let delta = event["delta"] as? [String: Any],
+           delta["type"] as? String == "text_delta",
+           let text = delta["text"] as? String {
+            DispatchQueue.main.async { onOutput?(text) }
+        }
+
+        if eventType == "content_block_start",
+           let block = event["content_block"] as? [String: Any],
+           block["type"] as? String == "tool_use",
+           let name = block["name"] as? String {
+            DispatchQueue.main.async { onOutput?("\n[→ \(name)]\n") }
+        }
+
+    case "result":
+        let isError = json["is_error"] as? Bool == true
+        if let result = json["result"] as? String {
+            if isError {
+                state.errorMessage = result
+            } else {
+                state.finalResult = result
+            }
+        }
+
+    default:
+        break
     }
 }
