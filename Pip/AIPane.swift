@@ -118,7 +118,8 @@ private struct AITaskRow: View {
                     HStack(spacing: 6) {
                         Text(task.displayTitle.isEmpty ? "task" : task.displayTitle)
                             .font(.system(.body, design: .monospaced))
-                            .foregroundStyle(Color.pipText)
+                            .foregroundStyle(task.isCompleted ? Color.pipMuted : Color.pipText)
+                            .strikethrough(task.isCompleted, color: Color.pipMuted)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                         typeBadge
@@ -134,7 +135,7 @@ private struct AITaskRow: View {
 
                 statusBadge
 
-                if status == .pending {
+                if status == .pending && !task.isCompleted {
                     Button(action: {
                         Task { await store.runAI(task) }
                     }) {
@@ -148,7 +149,7 @@ private struct AITaskRow: View {
                     .buttonStyle(.plain)
                 }
 
-                if status == .done {
+                if status == .done && !task.isCompleted {
                     if taskType == .doc, let docPath = noteData?.result, !docPath.isEmpty {
                         Button(action: { NSWorkspace.shared.open(URL(fileURLWithPath: docPath)) }) {
                             Text("OPEN")
@@ -169,6 +170,12 @@ private struct AITaskRow: View {
                     }
                 }
 
+                Button(action: { store.toggleComplete(task) }) {
+                    Image(systemName: task.isCompleted ? "checkmark.square.fill" : "square")
+                        .foregroundStyle(task.isCompleted ? Color.pipLime : Color.pipBorder)
+                        .font(.system(size: 13))
+                }
+                .buttonStyle(.plain)
                 if status == .failed, let failure = noteData?.failure, !failure.isEmpty {
                     Button(action: { resultExpanded.toggle() }) {
                         Image(systemName: resultExpanded ? "chevron.up" : "chevron.down")
