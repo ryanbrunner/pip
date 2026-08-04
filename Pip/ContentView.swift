@@ -69,7 +69,7 @@ struct InboxView: View {
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(Color.pipMuted)
             Spacer()
-            if !done.isEmpty {
+            if store.tasks.contains(where: { $0.isCompleted }) {
                 Button(action: { store.archive() }) {
                     Text("ARCHIVE")
                         .font(.system(.caption, design: .monospaced, weight: .bold))
