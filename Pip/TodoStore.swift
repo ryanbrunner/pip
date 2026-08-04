@@ -9,6 +9,7 @@ enum AIStatus {
 class TodoStore {
     var tasks: [TaskItem] = []
     var aiStatuses: [UUID: AIStatus] = [:]
+    var aiOutputs: [UUID: String] = [:]
 
     private let fileURL: URL = FileManager.default
         .homeDirectoryForCurrentUser
@@ -121,11 +122,23 @@ class TodoStore {
         let taskTitle = tasks[index].displayTitle
         let taskType = tasks[index].aiTaskType ?? .question
         let repoPath = tasks[index].aiRepo
-        aiStatuses[task.id] = .running
+        let taskID = task.id
+        aiStatuses[taskID] = .running
+        aiOutputs[taskID] = ""
 
-        let runResult = await Task.detached(priority: .userInitiated) {
-            await Result { try await AIService.run(taskTitle: taskTitle, prompt: prompt, taskType: taskType, repoPath: repoPath) }
-        }.value
+        let runResult = await Result {
+            try await AIService.run(
+                taskTitle: taskTitle,
+                prompt: prompt,
+                taskType: taskType,
+                repoPath: repoPath,
+                onOutput: { [weak self] chunk in
+                    DispatchQueue.main.async {
+                        self?.aiOutputs[taskID, default: ""] += chunk
+                    }
+                }
+            )
+        }
 
         switch runResult {
         case .success(let result):
@@ -142,7 +155,7 @@ class TodoStore {
 
             let updatedNote = content.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\nRESULT\n\(finalResult)"
             try? updatedNote.write(to: noteURL, atomically: true, encoding: .utf8)
-            aiStatuses[task.id] = .done
+            aiStatuses[taskID] = .done
 
         case .failure(let error):
             let errorMsg: String
@@ -153,7 +166,7 @@ class TodoStore {
             }
             let updatedNote = content.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\nFAILURE\n\(errorMsg)"
             try? updatedNote.write(to: noteURL, atomically: true, encoding: .utf8)
-            aiStatuses[task.id] = .failed
+            aiStatuses[taskID] = .failed
         }
     }
 
