@@ -96,6 +96,7 @@ struct AIPane: View {
 private struct AITaskRow: View {
     let task: TaskItem
     @Environment(TodoStore.self) private var store
+    @Environment(\.openWindow) private var openWindow
     @State private var hovered = false
     @State private var resultExpanded = false
 
@@ -259,7 +260,7 @@ private struct AITaskRow: View {
     private var statusBadge: some View {
         switch status {
         case .running:
-            RunningBadge()
+            RunningBadge(onDoubleClick: { openWindow(value: task.id) })
         default:
             let (label, color): (String, Color) = switch status {
             case .pending: ("PENDING", Color.pipMuted)
@@ -278,6 +279,7 @@ private struct AITaskRow: View {
 }
 
 private struct RunningBadge: View {
+    var onDoubleClick: () -> Void
     @State private var pulsing = false
 
     var body: some View {
@@ -293,6 +295,8 @@ private struct RunningBadge: View {
                     pulsing = true
                 }
             }
+            .onTapGesture(count: 2, perform: onDoubleClick)
+            .help("Double-click to view live output")
     }
 }
 
